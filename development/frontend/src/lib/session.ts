@@ -22,6 +22,17 @@ export const AGE_COOKIE_OPTIONS = {
   maxAge: AGE_COOKIE_MAX_AGE_SECONDS,
 };
 
+// TODO-DEMO (26 Nov 2026): Frontend-only design demo mode. When
+// NEXT_PUBLIC_DEMO_MODE=true the age gate is served locally by
+// src/app/api/age-verify/route.ts because the backend is not deployed yet.
+// REVERT when the backend is deployed: set NEXT_PUBLIC_DEMO_MODE=false (or
+// remove it) and set real AGE_COOKIE_SECRET / ADMIN_SESSION_SECRET /
+// SHOPPER_SESSION_SECRET env vars. Tracked in test.md ("Demo mode revert").
+export const DEMO_MODE = process.env.NEXT_PUBLIC_DEMO_MODE === 'true';
+const DEMO_AGE_SECRET = 'owtlet_demo_age_secret_min_32_chars_26nov';
+const DEMO_ADMIN_SECRET = 'owtlet_demo_admin_secret_min_32_chars_26';
+const DEMO_SHOPPER_SECRET = 'owtlet_demo_shopper_secret_min_32_char';
+
 function bytesToHex(bytes: Uint8Array): string {
   return Array.from(bytes)
     .map((b) => b.toString(16).padStart(2, '0'))
@@ -53,6 +64,7 @@ async function getHmacKey(secret: string): Promise<CryptoKey> {
 function getAgeSecret(customSecret?: string): string {
   if (customSecret) return customSecret;
   const envSecret = process.env.AGE_COOKIE_SECRET;
+  if (!envSecret && DEMO_MODE && process.env.NODE_ENV === 'production') return DEMO_AGE_SECRET; // TODO-DEMO: remove with demo mode
   if (!envSecret && process.env.NODE_ENV === 'production') {
     throw new Error('CRITICAL SECURITY ERROR: AGE_COOKIE_SECRET environment variable is missing in production.');
   }
@@ -62,6 +74,7 @@ function getAgeSecret(customSecret?: string): string {
 function getAdminSecret(customSecret?: string): string {
   if (customSecret) return customSecret;
   const envSecret = process.env.ADMIN_SESSION_SECRET;
+  if (!envSecret && DEMO_MODE && process.env.NODE_ENV === 'production') return DEMO_ADMIN_SECRET; // TODO-DEMO: remove with demo mode
   if (!envSecret && process.env.NODE_ENV === 'production') {
     throw new Error('CRITICAL SECURITY ERROR: ADMIN_SESSION_SECRET environment variable is missing in production.');
   }
@@ -71,6 +84,7 @@ function getAdminSecret(customSecret?: string): string {
 function getShopperSecret(customSecret?: string): string {
   if (customSecret) return customSecret;
   const envSecret = process.env.SHOPPER_SESSION_SECRET;
+  if (!envSecret && DEMO_MODE && process.env.NODE_ENV === 'production') return DEMO_SHOPPER_SECRET; // TODO-DEMO: remove with demo mode
   if (!envSecret && process.env.NODE_ENV === 'production') {
     throw new Error('CRITICAL SECURITY ERROR: SHOPPER_SESSION_SECRET environment variable is missing in production.');
   }
@@ -109,6 +123,23 @@ export async function verifyAgeToken(
 
   if (!isValid) return { valid: false, reason: 'INVALID_SIGNATURE' };
   return { valid: true, nonce, expiresAt: new Date(expiresTimestamp) };
+}
+
+// TODO-DEMO (26 Nov 2026): Local age-token signing for the frontend-only
+// design demo (backend not deployed yet). Mirrors the backend token format
+// `${nonce}.${expiresTimestamp}.${hmacHex}` so middleware verifyAgeToken
+// accepts it. REVERT with demo mode when the backend is deployed — the
+// backend AgeGateController becomes the only signer again.
+export async function signAgeToken(
+  ttlMs: number = AGE_COOKIE_TTL_MS
+): Promise<{ token: string; nonce: string; expiresAt: Date }> {
+  const nonce = bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
+  const expiresAt = new Date(Date.now() + ttlMs);
+  const payload = `${nonce}.${expiresAt.getTime()}`;
+  const key = await getHmacKey(getAgeSecret());
+  const signature = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(payload));
+  const token = `${payload}.${bytesToHex(new Uint8Array(signature))}`;
+  return { token, nonce, expiresAt };
 }
 
 export async function isAgeVerified(): Promise<boolean> {

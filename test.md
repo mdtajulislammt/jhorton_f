@@ -81,3 +81,23 @@
 **Summary:** npm switch complete (Mac shoho), real DB diye E2E 4/4 pass. Testing link er age baki sudhu: Docker image build verify (VM e Docker nai) ar staging deploy. Client inputs (product list, per-dispensary product ID, WP access/API) ekhono baki — deep-link path diye demo hobe, auto cart-fill hobe na.
 
 **Mac e Tajul ke ekbar run korte hobe:** duita app ei `rm -rf node_modules && npm install`, tarpor `npm run build` — pnpm er node_modules ekhon npm er sathe milbe na.
+
+## 2026-11-26 ~16:46–16:55 Dhaka — Frontend-only design demo mode (age gate fix)
+
+Tajul client ke sudhu frontend pathabe design demo hisebe. Backend deploy nai bole age gate e "Verification failed" ashto (POST /api/age-verify backend e rewrite hoy, backend nai). Fix: env-gated demo mode.
+
+| # | Ki kora holo | Result | Evidence |
+|---|---|---|---|
+| M1 | New `src/app/api/age-verify/route.ts` | DONE | `NEXT_PUBLIC_DEMO_MODE=true` hole locally `owt_age` cookie sign kore (backend er same token format); off hole backend e proxy kore — production behavior unchanged |
+| M2 | `src/lib/session.ts` demo support | DONE | `DEMO_MODE` export, `signAgeToken()` add, production e secret na thakle demo fallback (sudhu demo mode e) — sob jaygay `TODO-DEMO` comment |
+| M3 | Frontend `npm run tsc` + `npm test` (demo on) | PASS | 87/87 tests |
+| M4 | Production build (demo on) + live curl test | PASS | Cookie chara `/` → 307 age-gate; POST 21+ → 200 + cookie set; cookie shoho `/` → 200; under-21 → 403; status check → verified:true |
+| M5 | Mac e apply | DONE | session.ts 8,955 bytes, route.ts 3,845 bytes — VM er sathe byte-size match |
+
+**Demo deploy korte:** frontend env e `NEXT_PUBLIC_DEMO_MODE=true` set korte hobe. Catalog/cart/checkout backend chara real data dekhabe na — design demo hisebe page gula render hobe (empty/error state), age gate pass hobe.
+
+### ⚠️ Demo mode revert — backend deploy hole MUST korte hobe
+1. `NEXT_PUBLIC_DEMO_MODE=false` (ba env theke remove) — na hole age gate backend er bodle local sign korbe.
+2. Real `AGE_COOKIE_SECRET`, `ADMIN_SESSION_SECRET`, `SHOPPER_SESSION_SECRET` set korte hobe (frontend + backend same value).
+3. Chaile `src/app/api/age-verify/route.ts` delete kore dewa jay — tokhon next.config rewrite diye backend ei jabe.
+4. Code e `TODO-DEMO` search dile sob demo jayga pawa jabe.
