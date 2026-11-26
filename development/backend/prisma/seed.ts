@@ -6,7 +6,24 @@ import * as path from 'path';
 
 const prisma = new PrismaClient();
 
+/** Dev-only fallback; production seeding must provide SEED_ADMIN_PASSWORD. */
+const DEV_ONLY_ADMIN_PASSWORD = 'dev-only-admin-password-change-me';
+
+function resolveSeedAdminPassword(): string {
+  const fromEnv = process.env.SEED_ADMIN_PASSWORD;
+  if (fromEnv) return fromEnv;
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('SEED_ADMIN_PASSWORD must be set when seeding in production.');
+  }
+  console.warn(
+    '⚠️  SEED_ADMIN_PASSWORD is not set — using the DEV-ONLY default admin password. Never use this outside local development.'
+  );
+  return DEV_ONLY_ADMIN_PASSWORD;
+}
+
 async function main() {
+  // Resolve first so a production run without SEED_ADMIN_PASSWORD fails before any write.
+  const adminPassword = resolveSeedAdminPassword();
   console.log('🌱 Starting Owtlet database seed...');
 
   // 1. Seed Coverage ZIPs
@@ -37,7 +54,6 @@ async function main() {
   // 2. Admin User
   console.log('👤 Seeding admin user...');
   const adminEmail = process.env.SEED_ADMIN_EMAIL || 'ops@owtlet.com';
-  const adminPassword = process.env.SEED_ADMIN_PASSWORD || 'change_me_admin_password_min_12_chars';
   const adminPasswordHash = await argon2.hash(adminPassword);
 
   const admin = await prisma.user.upsert({
@@ -124,7 +140,6 @@ async function main() {
       timezone: 'America/New_York',
       handoffChannel: HandoffChannel.DEEP_LINK,
       handoffUrlTemplate: null,
-      webhookSecret: 'whsec_cannablooms_key',
       hours: [
         // Store: Sun–Thu 8AM–12AM (08:00 - 00:00), Fri–Sat 8AM–1AM (08:00 - 01:00)
         // Delivery: daily 12PM–8PM (12:00 - 20:00)
@@ -162,7 +177,6 @@ async function main() {
       timezone: 'America/New_York',
       handoffChannel: HandoffChannel.DEEP_LINK,
       handoffUrlTemplate: null,
-      webhookSecret: 'whsec_culture_house_key',
       hours: [
         // Store: Sun 9AM–10PM, Mon–Sat 9AM–11PM
         // Delivery: daily 12PM–8PM
@@ -200,7 +214,6 @@ async function main() {
       timezone: 'America/New_York',
       handoffChannel: HandoffChannel.DEEP_LINK,
       handoffUrlTemplate: null,
-      webhookSecret: 'whsec_herbwell_key',
       hours: [
         // Store: Sun 9AM–8:30PM, Mon–Wed 9AM–9:30PM, Thu–Sat 9AM–10:30PM
         ...[0, 1, 2, 3, 4, 5, 6].map((day) => ({
@@ -230,7 +243,6 @@ async function main() {
       timezone: 'America/New_York',
       handoffChannel: HandoffChannel.DEEP_LINK,
       handoffUrlTemplate: null,
-      webhookSecret: 'whsec_kings_house_of_fire_key',
       hours: [
         // Store: Sun 10AM–6PM, Mon–Sat 9AM–9PM
         ...[0, 1, 2, 3, 4, 5, 6].map((day) => ({
@@ -260,7 +272,6 @@ async function main() {
       timezone: 'America/New_York',
       handoffChannel: HandoffChannel.DEEP_LINK,
       handoffUrlTemplate: null,
-      webhookSecret: 'whsec_nicklz_key',
       hours: [
         // Store: Sun–Wed 10AM–11PM, Thu–Sat 10AM–12AM (10:00 - 00:00)
         // Delivery: daily 2PM–10PM (14:00 - 22:00)
@@ -298,7 +309,6 @@ async function main() {
       timezone: 'America/New_York',
       handoffChannel: HandoffChannel.DEEP_LINK,
       handoffUrlTemplate: null,
-      webhookSecret: 'whsec_qube_key',
       hours: [
         // Store: every day 8AM–2AM (08:00 - 02:00) (TODO: confirm, source says "Sun - Mon")
         ...[0, 1, 2, 3, 4, 5, 6].map((day) => ({
@@ -328,7 +338,6 @@ async function main() {
       timezone: 'America/New_York',
       handoffChannel: HandoffChannel.DEEP_LINK,
       handoffUrlTemplate: null,
-      webhookSecret: 'whsec_terp_bros_astoria_key',
       hours: [
         // Store: Sun–Wed 8AM–10PM, Thu–Sat 8AM–11PM
         // Delivery: Sun–Wed 10AM–8:45PM (10:00 - 20:45), Thu–Sat 10AM–9:45PM (10:00 - 21:45)
@@ -366,7 +375,6 @@ async function main() {
       timezone: 'America/New_York',
       handoffChannel: HandoffChannel.DEEP_LINK,
       handoffUrlTemplate: null,
-      webhookSecret: 'whsec_terp_bros_ozone_park_key',
       hours: [
         // Store: Sun–Wed 8AM–10PM, Thu–Sat 8AM–11PM
         // Delivery: Sun–Wed 10AM–9PM, Thu–Sat 10AM–10PM
@@ -404,7 +412,6 @@ async function main() {
       timezone: 'America/New_York',
       handoffChannel: HandoffChannel.DEEP_LINK,
       handoffUrlTemplate: null,
-      webhookSecret: 'whsec_zen_zest_si_key',
       hours: [
         // Store: Sun 9AM–8PM, Mon–Thu 9AM–10PM, Fri–Sat 9AM–11PM
         ...[0, 1, 2, 3, 4, 5, 6].map((day) => ({
@@ -434,7 +441,6 @@ async function main() {
       timezone: 'America/New_York',
       handoffChannel: HandoffChannel.DEEP_LINK,
       handoffUrlTemplate: null,
-      webhookSecret: 'whsec_zen_zest_nassau_key',
       hours: [
         // Store: Sun 9AM–10PM, Mon–Tue 9AM–12AM (09:00 - 00:00), Wed–Fri 9AM–2AM (09:00 - 02:00), Sat 9AM–12AM (09:00 - 00:00)
         ...[0, 1, 2, 3, 4, 5, 6].map((day) => ({
@@ -470,6 +476,19 @@ async function main() {
     const cartBaseUrl = disp.websiteUrl || null;
     const generatedSecret = crypto.randomBytes(32).toString('hex');
 
+    const existing = await prisma.dispensary.findUnique({
+      where: { slug: disp.slug },
+      select: {
+        id: true,
+        platform: true,
+        handoffChannel: true,
+        websiteUrl: true,
+        cartBaseUrl: true,
+        allowedHosts: true,
+        handoffNotes: true,
+      },
+    });
+
     const record = await prisma.dispensary.upsert({
       where: { slug: disp.slug },
       update: {
@@ -481,15 +500,17 @@ async function main() {
         zip: disp.zip,
         latitude: disp.latitude,
         longitude: disp.longitude,
-        platform: VendorPlatform.OTHER,
-        websiteUrl: disp.websiteUrl,
-        cartBaseUrl,
-        allowedHosts,
+        // Preserve admin-configured platform, handoffChannel, websiteUrl, cartBaseUrl, and allowedHosts if already set
+        platform: existing?.platform ?? VendorPlatform.OTHER,
+        websiteUrl: existing?.websiteUrl || disp.websiteUrl,
+        cartBaseUrl: existing?.cartBaseUrl || cartBaseUrl,
+        allowedHosts: existing?.allowedHosts && existing.allowedHosts.length > 0 ? existing.allowedHosts : allowedHosts,
+        handoffChannel: existing?.handoffChannel ?? disp.handoffChannel,
+        handoffNotes: existing?.handoffNotes ?? undefined,
         offersPickup: disp.offersPickup,
         offersDelivery: disp.offersDelivery,
         coverageZips: disp.coverageZips,
         timezone: disp.timezone,
-        handoffChannel: disp.handoffChannel,
         handoffUrlTemplate: disp.handoffUrlTemplate,
         // webhookSecret is kept untouched on update
         isActive: true,

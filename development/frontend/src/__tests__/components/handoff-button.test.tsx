@@ -23,7 +23,7 @@ describe('HandoffButton Component (Single Vendor Checkout Handoff)', () => {
     expect(html).toContain('Cannablooms');
     expect(html).toContain('WOOCOMMERCE');
     expect(html).toContain('Ready for Handoff');
-    expect(html).toContain('Continue to Cannablooms checkout');
+    expect(html).toContain('Continue to Cannablooms');
   });
 
   it('renders Shopify platform badge when platform is SHOPIFY', () => {
@@ -38,7 +38,7 @@ describe('HandoffButton Component (Single Vendor Checkout Handoff)', () => {
 
     expect(html).toContain('Culture House');
     expect(html).toContain('SHOPIFY');
-    expect(html).toContain('Continue to Culture House checkout');
+    expect(html).toContain('Continue to Culture House');
   });
 
   it('displays the mandatory zero-ID and zero-payment compliance notice', () => {

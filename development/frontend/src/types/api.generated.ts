@@ -875,6 +875,10 @@ export interface OrderDetailDto {
     dispensaryId: string;
     dispensaryName: string;
     dispensaryAddress: string;
+    dispensaryPhone?: string | null;
+    distanceMiles?: number | null;
+    hoursToday?: string | null;
+    isOpenNow?: boolean;
     fulfillmentType: FulfillmentType;
     handoffChannel: string;
     handoffUrl?: string | null;
@@ -886,13 +890,25 @@ export interface OrderDetailDto {
       quantity: number;
       unitPrice: string;
       lineTotal: string;
+      sku?: string | null;
+      weightGrams?: number | string | null;
+    }>;
+    items?: Array<{
+      id: string;
+      productId: string;
+      name: string;
+      quantity: number;
+      unitPrice: string;
+      lineTotal: string;
+      sku?: string | null;
+      weightGrams?: number | string | null;
     }>;
     subtotal: string;
-    tax: string;
-    deliveryFee: string;
-    total: string;
+    tax?: string;
+    deliveryFee?: string;
+    total?: string;
   }>;
-  totals: {
+  totals?: {
     itemCount: number;
     subtotal: string;
     tax: string;

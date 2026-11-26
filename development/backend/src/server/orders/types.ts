@@ -108,12 +108,19 @@ export interface OrderItemDetailDto {
   quantity: number;
   unitPrice: string;
   lineTotal: string;
+  sku?: string | null;
+  weightGrams?: number | string | null;
 }
 
 export interface SubOrderDetailDto {
   id: string;
   dispensaryId: string;
   dispensaryName: string;
+  dispensaryAddress?: string;
+  dispensaryPhone?: string | null;
+  distanceMiles?: number | null;
+  hoursToday?: string | null;
+  isOpenNow?: boolean;
   fulfillmentType: FulfillmentType;
   assignment: AssignmentSource;
   channelBrandId: string | null;
@@ -126,6 +133,15 @@ export interface SubOrderDetailDto {
   confirmedAt: string | null;
   subtotal: string;
   items: OrderItemDetailDto[];
+  lines?: Array<{
+    productId: string;
+    productName: string;
+    quantity: number;
+    unitPrice: string;
+    lineTotal: string;
+    sku?: string | null;
+    weightGrams?: number | string | null;
+  }>;
 }
 
 export interface OrderCreatedDto {

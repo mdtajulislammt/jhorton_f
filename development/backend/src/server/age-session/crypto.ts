@@ -34,6 +34,14 @@ function hexToBytes(hex: string): Uint8Array | null {
   return bytes;
 }
 
+/** Logs once per variable when a dev-only fallback secret is used (never in production — that path throws). */
+const warnedDevFallbacks = new Set<string>();
+function warnDevFallback(name: string): void {
+  if (warnedDevFallbacks.has(name)) return;
+  warnedDevFallbacks.add(name);
+  console.warn(`[security] ${name} is not set — using a DEV-ONLY fallback secret. Set it before deploying.`);
+}
+
 async function getHmacKey(secret: string): Promise<CryptoKey> {
   const encoder = new TextEncoder();
   return crypto.subtle.importKey(
@@ -51,7 +59,11 @@ function getAgeSecret(customSecret?: string): string {
   if (!envSecret && process.env.NODE_ENV === 'production') {
     throw new Error('CRITICAL SECURITY ERROR: AGE_COOKIE_SECRET environment variable is missing in production.');
   }
-  return envSecret || 'owtlet_age_cookie_default_secret_min_32_chars';
+  if (!envSecret) {
+    warnDevFallback('AGE_COOKIE_SECRET');
+    return 'owtlet_age_cookie_default_secret_min_32_chars';
+  }
+  return envSecret;
 }
 
 /**

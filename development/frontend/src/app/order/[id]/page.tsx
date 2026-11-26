@@ -6,6 +6,7 @@ import { StoreFooter } from '@/components/layout/store-footer';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { HandoffButton } from '@/components/modules/checkout/HandoffButton';
+import { ManualItemsList } from './ManualItemsList';
 import { serverFetch } from '@/lib/server-api';
 import { OrderDetailDto } from '@/types/api.generated';
 import {
@@ -171,12 +172,22 @@ export default async function OrderConfirmationPage({
                               {subOrder.dispensaryName}
                             </h3>
                           </div>
-                          <p className="text-xs text-muted-foreground">
-                            {subOrder.dispensaryAddress}
-                          </p>
-                          <span className="inline-block text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
-                            {isPickup ? 'In-Store Pickup' : 'Direct Delivery'}
-                          </span>
+                          {subOrder.dispensaryAddress && (
+                            <p className="text-xs text-muted-foreground">
+                              {subOrder.dispensaryAddress}
+                            </p>
+                          )}
+                          <div className="flex flex-wrap items-center gap-2 pt-0.5 text-[11px] text-muted-foreground">
+                            <span className="font-semibold uppercase tracking-wider text-muted-foreground">
+                              {isPickup ? 'In-Store Pickup' : 'Direct Delivery'}
+                            </span>
+                            {subOrder.distanceMiles !== null && subOrder.distanceMiles !== undefined && (
+                              <span>&bull; {subOrder.distanceMiles} mi away</span>
+                            )}
+                            {subOrder.hoursToday && (
+                              <span>&bull; Hours: {subOrder.hoursToday}</span>
+                            )}
+                          </div>
                         </div>
 
                         <div>
@@ -267,21 +278,10 @@ export default async function OrderConfirmationPage({
                       {!isSubConfirmed && !isSubRejected && (
                         <div className="p-4 sm:p-5 pt-0 space-y-3">
                           {subOrder.handoffChannel === 'DEEP_LINK' && (
-                            <div className="rounded-xl bg-secondary/50 border border-border p-3 text-xs space-y-1.5">
-                              <p className="font-semibold text-foreground">
-                                Manual Cart Items Checklist
-                              </p>
-                              <p className="text-[11px] text-muted-foreground">
-                                When redirected to {subOrder.dispensaryName}&apos;s website, add these items to your cart:
-                              </p>
-                              <ul className="list-disc list-inside space-y-1 font-mono text-[11px] text-foreground">
-                                {subOrder.lines.map((l) => (
-                                  <li key={l.productId}>
-                                    {l.productName} &times; {l.quantity}
-                                  </li>
-                                ))}
-                              </ul>
-                            </div>
+                            <ManualItemsList
+                              dispensaryName={subOrder.dispensaryName}
+                              lines={subOrder.lines}
+                            />
                           )}
 
                           <HandoffButton

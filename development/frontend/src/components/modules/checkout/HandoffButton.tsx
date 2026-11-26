@@ -144,7 +144,7 @@ export function HandoffButton({
           ) : (
             <>
               <ExternalLink className="mr-2 h-3.5 w-3.5" />
-              Continue to {dispensaryName} checkout
+              Continue to {dispensaryName}
             </>
           )}
         </Button>

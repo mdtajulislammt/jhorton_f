@@ -199,11 +199,11 @@ describe('Vendor Platform Checkout Handoff & Adapters', () => {
       expect(validateHandoffHost('https://evilcannablooms.com', ['cannablooms.com'])).toBe(false);
     });
 
-    it('appends UTM parameters properly', () => {
-      const result = appendUtmParameters('https://cannablooms.com/cart?add-to-cart=101', 'OWT-100245');
+    it('appends UTM parameters properly with orderId campaign', () => {
+      const result = appendUtmParameters('https://cannablooms.com/cart?add-to-cart=101', 'OWT-100245', 'order-uuid-123');
       expect(result).toContain('utm_source=owtlet');
-      expect(result).toContain('utm_medium=referral');
-      expect(result).toContain('utm_campaign=cart_handoff');
+      expect(result).toContain('utm_medium=handoff');
+      expect(result).toContain('utm_campaign=order-uuid-123');
       expect(result).toContain('utm_content=OWT-100245');
     });
   });
@@ -253,6 +253,8 @@ describe('Vendor Platform Checkout Handoff & Adapters', () => {
 
       expect(res.redirectUrl).toContain('https://cannablooms.com/cart/?add-to-cart=1001%3A2');
       expect(res.redirectUrl).toContain('utm_source=owtlet');
+      expect(res.redirectUrl).toContain('utm_medium=handoff');
+      expect(res.redirectUrl).toContain('utm_campaign=order-1');
       expect(res.redirectUrl).toContain('utm_content=OWT-100245');
 
       expect(prisma.subOrder.update).toHaveBeenCalledWith(
@@ -300,6 +302,186 @@ describe('Vendor Platform Checkout Handoff & Adapters', () => {
       });
 
       expect(res.redirectUrl).toContain('cannablooms.com');
+    });
+
+    it('integration test: valid order redirects to allowed host with UTM parameters', async () => {
+      const mockOrder = {
+        id: 'order-valid-1',
+        orderNumber: 'OWT-111111',
+        cartId: 'cart-1',
+        shopperId: 'shopper-1',
+        cart: { sessionToken: 'sess-1' },
+        subOrders: [
+          {
+            id: 'sub-valid-1',
+            dispensaryId: 'disp-1',
+            handoffChannel: HandoffChannel.DEEP_LINK,
+            dispensary: {
+              ...vendor,
+              allowedHosts: ['cannablooms.com', 'www.cannablooms.com'],
+              vendorMappings: [],
+            },
+            items: [],
+          },
+        ],
+      };
+
+      vi.mocked(prisma.order.findUnique).mockResolvedValue(mockOrder as any);
+      vi.mocked(prisma.subOrder.findMany).mockResolvedValue([{ status: SubOrderStatus.HANDED_OFF }] as any);
+
+      const res = await generateHandoffRedirect({
+        orderId: 'order-valid-1',
+        session: { shopperId: 'shopper-1' },
+      });
+
+      expect(res.redirectUrl).toMatch(/^https:\/\/cannablooms\.com/);
+      expect(res.redirectUrl).toContain('utm_source=owtlet');
+      expect(res.redirectUrl).toContain('utm_medium=handoff');
+      expect(res.redirectUrl).toContain('utm_campaign=order-valid-1');
+    });
+
+    it('integration test: order of another shopper throws ForbiddenOrderAccessError', async () => {
+      const mockOrder = {
+        id: 'order-owner-1',
+        orderNumber: 'OWT-222222',
+        cartId: 'cart-2',
+        shopperId: 'shopper-owner-id',
+        cart: { sessionToken: 'owner-cart-token' },
+        subOrders: [
+          {
+            id: 'sub-owner-1',
+            dispensaryId: 'disp-1',
+            handoffChannel: HandoffChannel.DEEP_LINK,
+            dispensary: vendor,
+            items: [],
+          },
+        ],
+      };
+
+      vi.mocked(prisma.order.findUnique).mockResolvedValue(mockOrder as any);
+
+      await expect(
+        generateHandoffRedirect({
+          orderId: 'order-owner-1',
+          session: { shopperId: 'other-shopper-id', cartSessionToken: 'wrong-token' },
+        })
+      ).rejects.toThrow(/permission/i);
+    });
+
+    it('integration test: host not in allowedHosts throws HandoffError (HOST_NOT_ALLOWED)', async () => {
+      const mockOrder = {
+        id: 'order-bad-host-1',
+        orderNumber: 'OWT-333333',
+        cartId: 'cart-3',
+        shopperId: 'shopper-1',
+        cart: { sessionToken: 'sess-1' },
+        subOrders: [
+          {
+            id: 'sub-bad-host-1',
+            dispensaryId: 'disp-bad',
+            handoffChannel: HandoffChannel.DEEP_LINK,
+            dispensary: {
+              ...vendor,
+              websiteUrl: 'https://unauthorized-domain.com',
+              allowedHosts: ['only-allowed.com'],
+              vendorMappings: [],
+            },
+            items: [],
+          },
+        ],
+      };
+
+      vi.mocked(prisma.order.findUnique).mockResolvedValue(mockOrder as any);
+
+      await expect(
+        generateHandoffRedirect({
+          orderId: 'order-bad-host-1',
+          session: { shopperId: 'shopper-1' },
+        })
+      ).rejects.toThrow(/whitelist/i);
+    });
+
+    it('integration test: a WooCommerce dispensary with mappings produces /cart/?add-to-cart=ID:QTY,...', async () => {
+      const mockOrder = {
+        id: 'order-woo-1',
+        orderNumber: 'OWT-444444',
+        cartId: 'cart-4',
+        shopperId: 'shopper-1',
+        cart: { sessionToken: 'sess-1' },
+        subOrders: [
+          {
+            id: 'sub-woo-1',
+            dispensaryId: 'disp-1',
+            handoffChannel: HandoffChannel.WOOCOMMERCE,
+            dispensary: {
+              ...vendor,
+              platform: 'WOOCOMMERCE',
+              vendorMappings: [
+                { productId: 'prod-1', vendorVariantId: '1001', vendorProductId: '101' },
+                { productId: 'prod-2', vendorVariantId: '1002', vendorProductId: '102' },
+              ],
+            },
+            items: [
+              { productId: 'prod-1', name: 'Product 1', quantity: 3, unitPrice: '20.00' },
+              { productId: 'prod-2', name: 'Product 2', quantity: 1, unitPrice: '45.00' },
+            ],
+          },
+        ],
+      };
+
+      vi.mocked(prisma.order.findUnique).mockResolvedValue(mockOrder as any);
+      vi.mocked(prisma.subOrder.findMany).mockResolvedValue([{ status: SubOrderStatus.HANDED_OFF }] as any);
+
+      const res = await generateHandoffRedirect({
+        orderId: 'order-woo-1',
+        session: { shopperId: 'shopper-1' },
+      });
+
+      expect(res.redirectUrl).toContain('/cart/?add-to-cart=1001%3A3%2C1002%3A1');
+      expect(res.redirectUrl).toContain('utm_source=owtlet');
+      expect(res.redirectUrl).toContain('utm_campaign=order-woo-1');
+    });
+
+    it('integration test: a Shopify dispensary with mappings produces /cart/variant:qty,...', async () => {
+      const mockOrder = {
+        id: 'order-shopify-1',
+        orderNumber: 'OWT-555555',
+        cartId: 'cart-5',
+        shopperId: 'shopper-1',
+        cart: { sessionToken: 'sess-1' },
+        subOrders: [
+          {
+            id: 'sub-shopify-1',
+            dispensaryId: 'disp-1',
+            handoffChannel: HandoffChannel.SHOPIFY,
+            dispensary: {
+              ...vendor,
+              platform: 'SHOPIFY',
+              shopifyStorefrontParam: false,
+              vendorMappings: [
+                { productId: 'prod-1', vendorVariantId: 'variant-901', vendorProductId: 'prod-901' },
+                { productId: 'prod-2', vendorVariantId: 'variant-902', vendorProductId: 'prod-902' },
+              ],
+            },
+            items: [
+              { productId: 'prod-1', name: 'Product 1', quantity: 2, unitPrice: '25.00' },
+              { productId: 'prod-2', name: 'Product 2', quantity: 4, unitPrice: '30.00' },
+            ],
+          },
+        ],
+      };
+
+      vi.mocked(prisma.order.findUnique).mockResolvedValue(mockOrder as any);
+      vi.mocked(prisma.subOrder.findMany).mockResolvedValue([{ status: SubOrderStatus.HANDED_OFF }] as any);
+
+      const res = await generateHandoffRedirect({
+        orderId: 'order-shopify-1',
+        session: { shopperId: 'shopper-1' },
+      });
+
+      expect(res.redirectUrl).toContain('/cart/variant-901:2,variant-902:4');
+      expect(res.redirectUrl).toContain('utm_source=owtlet');
+      expect(res.redirectUrl).toContain('utm_campaign=order-shopify-1');
     });
   });
 });

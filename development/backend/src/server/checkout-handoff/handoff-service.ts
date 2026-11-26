@@ -40,12 +40,13 @@ export function validateHandoffHost(urlStr: string, allowedHosts: string[]): boo
 
 /**
  * Appends standard UTM tracking parameters to the handoff URL.
+ * Client spec A.2: utm_source=owtlet, utm_medium=handoff, utm_campaign=<orderId>
  */
-export function appendUtmParameters(urlStr: string, orderNumber: string): string {
+export function appendUtmParameters(urlStr: string, orderNumber: string, orderId?: string): string {
   const url = new URL(urlStr);
   url.searchParams.set('utm_source', 'owtlet');
-  url.searchParams.set('utm_medium', 'referral');
-  url.searchParams.set('utm_campaign', 'cart_handoff');
+  url.searchParams.set('utm_medium', 'handoff');
+  url.searchParams.set('utm_campaign', orderId || orderNumber);
   url.searchParams.set('utm_content', orderNumber);
   return url.toString();
 }
@@ -143,7 +144,19 @@ export async function generateHandoffRedirect(options: {
   }
 
   const dispensary = targetSubOrder.dispensary;
-  const channel = targetSubOrder.handoffChannel || dispensary.handoffChannel || HandoffChannel.DEEP_LINK;
+  // Resolve channel dynamically: if dispensary has a platform configured with mappings, use it, otherwise fall back to dispensary.handoffChannel or DEEP_LINK
+  let channel = targetSubOrder.handoffChannel;
+  if (dispensary.handoffChannel) {
+    channel = dispensary.handoffChannel;
+  } else if (dispensary.platform === 'WOOCOMMERCE') {
+    channel = HandoffChannel.WOOCOMMERCE;
+  } else if (dispensary.platform === 'SHOPIFY') {
+    channel = HandoffChannel.SHOPIFY;
+  } else if (dispensary.platform === 'BIGCOMMERCE') {
+    channel = HandoffChannel.BIGCOMMERCE;
+  } else if (!channel) {
+    channel = HandoffChannel.DEEP_LINK;
+  }
 
   // Build mapped lines
   const mappingMap = new Map(dispensary.vendorMappings.map((m) => [m.productId, m]));
@@ -194,7 +207,7 @@ export async function generateHandoffRedirect(options: {
 
   // Append standard UTM tracking parameters for external URLs
   const finalRedirectUrl = adapterResult.url.startsWith('http')
-    ? appendUtmParameters(adapterResult.url, order.orderNumber)
+    ? appendUtmParameters(adapterResult.url, order.orderNumber, order.id)
     : adapterResult.url;
 
   // Transition sub-order and order status in a transaction
