@@ -73,6 +73,7 @@ export function ProductBuyBox({ productId, productName, price, isOwtletPrice }: 
       await addToCart({
         productId,
         quantity: qty,
+        ...(selectedId ? { preferredDispensaryId: selectedId } : {}),
         source: 'catalog',
       });
       setState('added');

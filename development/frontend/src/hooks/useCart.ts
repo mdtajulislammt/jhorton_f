@@ -47,6 +47,7 @@ export function useCart() {
       externalId?: string;
       sku?: string;
       quantity?: number;
+      preferredDispensaryId?: string;
       source?: string;
       liveShowId?: string;
       channelBrandSlug?: string;
@@ -62,6 +63,7 @@ export function useCart() {
             externalId: params.externalId,
             sku: params.sku,
             quantity: params.quantity ?? 1,
+            ...(params.preferredDispensaryId ? { preferredDispensaryId: params.preferredDispensaryId } : {}),
           },
         ],
       };

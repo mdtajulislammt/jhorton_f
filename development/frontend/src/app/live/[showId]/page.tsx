@@ -218,7 +218,12 @@ export default async function LiveShowPage({ params }: LiveShowPageProps) {
             {pinnedProducts.length > 0 ? (
               <div className="grid grid-cols-2 gap-3 sm:gap-5 md:grid-cols-3 lg:grid-cols-4">
                 {pinnedProducts.map((product) => (
-                  <ProductCard key={product.id} product={product} />
+                  <ProductCard
+                    key={product.id}
+                    product={product}
+                    source={isLive || isReplay ? source : 'catalog'}
+                    liveShowId={isLive || isReplay ? show.id : undefined}
+                  />
                 ))}
               </div>
             ) : (

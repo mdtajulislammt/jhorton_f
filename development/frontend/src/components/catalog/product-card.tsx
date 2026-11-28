@@ -13,6 +13,9 @@ import type { ProductSummaryDto } from '@/types/api.generated';
 export interface ProductCardProps {
   product: ProductSummaryDto;
   onAddToCart?: (productId: string) => void;
+  /** Cart attribution for quick-add (e.g. a live show page passes 'terrific_live' + its show id so the show hold applies). */
+  source?: 'catalog' | 'terrific_live' | 'terrific_replay' | 'terrific_video';
+  liveShowId?: string;
 }
 
 type AddState = 'idle' | 'adding' | 'added';
@@ -24,7 +27,7 @@ function trimNumber(value: string) {
   return String(parseFloat(value));
 }
 
-export function ProductCard({ product, onAddToCart }: ProductCardProps) {
+export function ProductCard({ product, onAddToCart, source = 'catalog', liveShowId }: ProductCardProps) {
   const { addToCart } = useCart();
   const [addState, setAddState] = React.useState<AddState>('idle');
   const fallback = categoryPhoto(product.category.slug);
@@ -48,7 +51,7 @@ export function ProductCard({ product, onAddToCart }: ProductCardProps) {
     }
     setAddState('adding');
     try {
-      await addToCart({ productId: product.id, source: 'catalog' });
+      await addToCart({ productId: product.id, source, ...(liveShowId ? { liveShowId } : {}) });
       setAddState('added');
     } catch {
       setAddState('idle');
