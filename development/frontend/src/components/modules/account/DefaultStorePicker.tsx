@@ -28,8 +28,9 @@ export function DefaultStorePicker() {
       try {
         const res = await fetch('/api/dispensaries?fulfillment=PICKUP');
         const json = await res.json();
-        if (json.success && json.data?.items) {
-          setDispensaries(json.data.items);
+        // GET /api/dispensaries returns { count, dispensaries: [...] } (admin endpoints use items).
+        if (json.success && Array.isArray(json.data?.dispensaries)) {
+          setDispensaries(json.data.dispensaries);
         }
       } catch (err) {
         console.error('Failed to load dispensaries:', err);
@@ -95,8 +96,18 @@ export function DefaultStorePicker() {
               return (
                 <div
                   key={store.id}
+                  role="button"
+                  tabIndex={0}
+                  aria-pressed={isSelected}
+                  aria-label={`Set ${store.name} as default store`}
                   onClick={() => handleSelectStore(store.id)}
-                  className={`relative p-4 rounded-xl border transition-all cursor-pointer select-none ${
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      handleSelectStore(store.id);
+                    }
+                  }}
+                  className={`relative p-4 rounded-xl border transition-all cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                     isSelected
                       ? 'border-primary bg-primary/5 ring-1 ring-primary'
                       : 'border-border/80 bg-card/60 hover:border-primary/40 hover:bg-muted/20'
