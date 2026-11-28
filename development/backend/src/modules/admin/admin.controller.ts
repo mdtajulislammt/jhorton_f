@@ -27,6 +27,7 @@ import {
   createAdminProduct,
   updateAdminProduct,
   deleteAdminProduct,
+  listAdminTaxonomy,
   AdminProductError,
 } from '../../server/admin/products-service';
 import {
@@ -517,6 +518,26 @@ export class AdminController {
   }
 
   // Brands
+  @Get('taxonomy')
+  @ApiOperation({ summary: 'List all categories and strains for the product form' })
+  async getTaxonomy(@Res() res: Response) {
+    try {
+      const data = await listAdminTaxonomy();
+      return res.status(HttpStatus.OK).json({
+        success: true,
+        data,
+        message: 'Taxonomy fetched successfully',
+        timestamp: new Date().toISOString(),
+      });
+    } catch (err: any) {
+      return res.status(HttpStatus.INTERNAL_SERVER_ERROR).json({
+        success: false,
+        error: { code: 'INTERNAL_ERROR', message: err.message },
+        timestamp: new Date().toISOString(),
+      });
+    }
+  }
+
   @Get('brands')
   async getBrands(@Res() res: Response) {
     try {

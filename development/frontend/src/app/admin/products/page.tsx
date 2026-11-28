@@ -91,19 +91,12 @@ export default function AdminProductsPage() {
       })
       .catch(() => {});
 
-    fetch('/api/products')
+    fetch('/api/admin/taxonomy')
       .then((r) => r.json())
       .then((data) => {
-        if (data.success && data.data?.items) {
-          // Extract unique categories and strains from catalog
-          const catMap = new Map();
-          const strMap = new Map();
-          data.data.items.forEach((p: any) => {
-            if (p.category) catMap.set(p.category.id, p.category);
-            if (p.strain) strMap.set(p.strain.id, p.strain);
-          });
-          setCategories(Array.from(catMap.values()));
-          setStrains(Array.from(strMap.values()));
+        if (data.success && data.data) {
+          setCategories(data.data.categories || []);
+          setStrains(data.data.strains || []);
         }
       })
       .catch(() => {});

@@ -39,6 +39,15 @@ function slugify(text: string): string {
     .replace(/^-+|-+$/g, '');
 }
 
+/** All categories and strains for the admin product form (independent of catalog contents and the 21+ cookie). */
+export async function listAdminTaxonomy() {
+  const [categories, strains] = await Promise.all([
+    prisma.category.findMany({ orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }], select: { id: true, name: true, slug: true } }),
+    prisma.strain.findMany({ orderBy: { name: 'asc' }, select: { id: true, name: true, type: true } }),
+  ]);
+  return { categories, strains };
+}
+
 export async function listAdminProducts(params?: {
   search?: string;
   brandId?: string;
