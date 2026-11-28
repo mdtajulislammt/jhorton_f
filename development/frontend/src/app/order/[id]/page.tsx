@@ -1,10 +1,12 @@
 import * as React from 'react';
 import { Metadata } from 'next';
 import Link from 'next/link';
+import { notFound } from 'next/navigation';
 import { StoreHeader } from '@/components/layout/store-header';
 import { StoreFooter } from '@/components/layout/store-footer';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { EmptyState } from '@/components/ui/empty-state';
 import { HandoffButton } from '@/components/modules/checkout/HandoffButton';
 import { ManualItemsList } from './ManualItemsList';
 import { serverFetch } from '@/lib/server-api';
@@ -18,6 +20,7 @@ import {
   Package,
   ExternalLink,
   AlertTriangle,
+  Lock,
   Clock,
 } from 'lucide-react';
 
@@ -44,10 +47,34 @@ export default async function OrderConfirmationPage({
   const isRequested = searchParams?.requested === '1';
 
   let order: OrderDetailDto | null = null;
+  let accessDenied = false;
   try {
     order = await serverFetch<OrderDetailDto>(`/orders/${params.id}`);
-  } catch {
+  } catch (error: any) {
+    if (error?.status === 404 || error?.code === 'NOT_FOUND') {
+      notFound();
+    }
+    accessDenied = error?.status === 403 || error?.code === 'FORBIDDEN';
     order = null;
+  }
+
+  if (accessDenied) {
+    return (
+      <div className="flex min-h-screen flex-col bg-background text-foreground">
+        <StoreHeader />
+        <main className="flex-1 py-10 sm:py-14">
+          <div className="mx-auto max-w-3xl px-4 sm:px-6 lg:px-8">
+            <EmptyState
+              icon={Lock}
+              title="We can't show this order here"
+              description="Order details are only visible in the browser session or shopper account that placed the order. Sign in to see your order history."
+              action={{ label: 'Sign In', href: `/account/login?redirect=/order/${encodeURIComponent(params.id)}` }}
+            />
+          </div>
+        </main>
+        <StoreFooter />
+      </div>
+    );
   }
 
   const isAllConfirmed = order?.status === 'CONFIRMED';
