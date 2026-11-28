@@ -1,4 +1,4 @@
-import crypto from 'crypto';
+import * as crypto from 'crypto';
 
 export const CART_COOKIE_NAME = 'owt_cart';
 export const CART_COOKIE_MAX_AGE = 30 * 24 * 60 * 60; // 30 days in seconds

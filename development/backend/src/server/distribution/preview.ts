@@ -1,4 +1,4 @@
-import crypto from 'crypto';
+import * as crypto from 'crypto';
 import { FulfillmentType, AssignmentSource, Prisma, HandoffChannel } from '@prisma/client';
 import { prisma } from '../db';
 import { calculateDistanceMiles, getZipInfo } from '../dispensaries/distance';
@@ -6,12 +6,14 @@ import { getDispensaryHoursToday, isDeliveringNow, isOpenNow } from '../dispensa
 import { NoCoverageError } from '../dispensaries/types';
 import { calculateCartExpiration, isCartExpired } from '../cart/expiry';
 import { CartExpiredError } from '../cart';
+import { getBrandAllowedDispensaryIds } from '../cart/brand-scope';
 import { formatMoney, PriceMode } from '../pricing';
 import {
   DistributionResult,
   AllocatedSubOrder,
   AllocatedOrderItem,
   UnfulfillableLine,
+  StoreNotEligibleError,
 } from './types';
 
 export interface CreateDistributionPreviewOptions {
@@ -101,11 +103,25 @@ export async function createDistributionPreview(
   // 3. Resolve target dispensary
   const targetDispensaryId = preferredDispensaryId || cart.selectedDispensaryId;
 
-  // Fetch active dispensaries
-  const dispensaries = await prisma.dispensary.findMany({
+  // Fetch active dispensaries, limited to brand partner stores when the cart has brand storefront lines (AC-BRD-02)
+  const activeDispensaries = await prisma.dispensary.findMany({
     where: { isActive: true },
     include: { hours: true },
   });
+  const brandAllowed = await getBrandAllowedDispensaryIds(cart.items.map((i) => i.channelBrandId));
+  const dispensaries = brandAllowed
+    ? activeDispensaries.filter((d) => brandAllowed.has(d.id))
+    : activeDispensaries;
+
+  // An explicitly requested store outside the brand scope is an error, never a silent swap.
+  if (preferredDispensaryId && brandAllowed && !brandAllowed.has(preferredDispensaryId)) {
+    const brandedLine = cart.items.find((i) => i.channelBrandId);
+    throw new StoreNotEligibleError(
+      preferredDispensaryId,
+      brandedLine?.productId ?? '',
+      'Selected store is not a partner store for a brand in your cart'
+    );
+  }
 
   let selectedDispensary = targetDispensaryId
     ? dispensaries.find((d) => d.id === targetDispensaryId)

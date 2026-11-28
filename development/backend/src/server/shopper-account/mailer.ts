@@ -1,4 +1,4 @@
-import nodemailer from 'nodemailer';
+import * as nodemailer from 'nodemailer';
 
 export interface MailerService {
   sendPasswordResetEmail(email: string, resetUrl: string): Promise<void>;

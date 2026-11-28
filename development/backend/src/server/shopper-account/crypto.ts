@@ -1,5 +1,5 @@
 import * as argon2 from 'argon2';
-import crypto from 'crypto';
+import * as crypto from 'crypto';
 
 export const SHOPPER_COOKIE_NAME = 'owt_shopper';
 export const SHOPPER_COOKIE_MAX_AGE_SECONDS = 30 * 24 * 60 * 60; // 30 days
