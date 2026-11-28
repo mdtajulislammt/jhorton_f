@@ -4,6 +4,8 @@ import { calculateDistanceMiles, getZipInfo } from '../dispensaries/distance';
 import { getDispensaryHoursToday, isDeliveringNow, isOpenNow } from '../dispensaries/hours';
 import { cartInclude, formatCartDto } from './index';
 import { CartDetailDto, CartVendorDto, CartVendorWarningDto } from './types';
+import { getBrandAllowedDispensaryIds } from './brand-scope';
+import { StoreNotEligibleError } from '../distribution/types';
 
 export interface GetCartVendorsOptions {
   zip?: string | null;
@@ -59,15 +61,22 @@ export async function getCartVendors(
   const hideUnhealthy = process.env.HIDE_UNHEALTHY_VENDORS !== 'false';
   const dispensaryWhere: any = { isActive: true };
   if (hideUnhealthy) {
-    dispensaryWhere.healthStatus = { not: 'UNREACHABLE' };
+    // NULL = never health-checked; SQL `<> 'UNREACHABLE'` drops NULL rows, so include them explicitly.
+    dispensaryWhere.OR = [{ healthStatus: null }, { healthStatus: { not: 'UNREACHABLE' } }];
   }
 
-  const dispensaries = await prisma.dispensary.findMany({
+  const activeDispensaries = await prisma.dispensary.findMany({
     where: dispensaryWhere,
     include: {
       hours: true,
     },
   });
+
+  // Brand storefront lines may only go to that brand's partner stores (AC-BRD-02).
+  const brandAllowed = await getBrandAllowedDispensaryIds(cart.items.map((i) => i.channelBrandId));
+  const dispensaries = brandAllowed
+    ? activeDispensaries.filter((d) => brandAllowed.has(d.id))
+    : activeDispensaries;
 
   const productIds = cart.items.map((i) => i.productId);
   const totalCartItemCount = cart.items.length;
@@ -152,6 +161,16 @@ export async function getCartVendors(
   let selectedDispensaryId = cart.selectedDispensaryId;
   let selectionSource = cart.selectionSource;
 
+  // Drop a saved selection the cart can no longer use (outside the brand scope, or hidden as unreachable).
+  if (selectedDispensaryId && !vendorDtos.some((v) => v.dispensaryId === selectedDispensaryId)) {
+    selectedDispensaryId = null;
+    selectionSource = null;
+    await prisma.cart.update({
+      where: { id: cart.id },
+      data: { selectedDispensaryId: null, selectionSource: null },
+    });
+  }
+
   // Logged-in shoppers: check default store as PROFILE_DEFAULT if not already SHOPPER_CHANGED
   if (!selectedDispensaryId && options.shopperId) {
     const shopper = await prisma.shopper.findUnique({
@@ -217,6 +236,20 @@ export async function setCartVendor(
 
   if (!dispensary) {
     throw new Error('Dispensary not found or not active');
+  }
+
+  const cartItems = await prisma.cartItem.findMany({
+    where: { cart: { sessionToken: cartSessionToken } },
+    select: { productId: true, channelBrandId: true },
+  });
+  const brandAllowed = await getBrandAllowedDispensaryIds(cartItems.map((i) => i.channelBrandId));
+  if (brandAllowed && !brandAllowed.has(dispensary.id)) {
+    const brandedLine = cartItems.find((i) => i.channelBrandId);
+    throw new StoreNotEligibleError(
+      dispensary.id,
+      brandedLine?.productId ?? '',
+      `${dispensary.name} is not a partner store for a brand in your cart`
+    );
   }
 
   const updatedCart = await prisma.cart.update({

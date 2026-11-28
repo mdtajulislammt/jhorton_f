@@ -19,6 +19,12 @@ vi.mock('../server/db', () => ({
     vendorProductMapping: {
       findMany: vi.fn(),
     },
+    cartItem: {
+      findMany: vi.fn(),
+    },
+    brandDispensary: {
+      findMany: vi.fn(),
+    },
     coverageZip: {
       findUnique: vi.fn(),
     },
@@ -145,6 +151,7 @@ describe('Cart Vendor Selection & Warnings (Single Vendor Per Cart)', () => {
   });
 
   it('sets cart vendor with SHOPPER_CHANGED source', async () => {
+    vi.mocked(prisma.cartItem.findMany).mockResolvedValue([{ productId: 'prod-1', channelBrandId: null }] as any);
     vi.mocked(prisma.dispensary.findFirst).mockResolvedValue(mockDispensaries[0] as any);
     vi.mocked(prisma.cart.update).mockResolvedValue({
       ...mockCart,
@@ -181,5 +188,76 @@ describe('Cart Vendor Selection & Warnings (Single Vendor Per Cart)', () => {
     expect(warnings[0].reason).toBe('UNMAPPED');
     expect(warnings[0].productId).toBe('prod-1');
   });
-});
+  describe('brand channel scope (AC-BRD-02)', () => {
+    const brandedCart = {
+      ...mockCart,
+      items: [{ ...mockCart.items[0], channelBrandId: 'brand-gs' }],
+    };
 
+    it('lists only the brand partner stores for a brand storefront line', async () => {
+      vi.mocked(prisma.cart.findUnique).mockResolvedValue(brandedCart as any);
+      vi.mocked(prisma.dispensary.findMany).mockResolvedValue(mockDispensaries as any);
+      vi.mocked(prisma.brandDispensary.findMany).mockResolvedValue([
+        { brandId: 'brand-gs', dispensaryId: 'disp-2' },
+      ] as any);
+      vi.mocked(prisma.vendorProductMapping.findMany).mockResolvedValue([]);
+
+      const result = await getCartVendors('sess-token-1');
+      expect(result.vendors.map((v) => v.dispensaryId)).toEqual(['disp-2']);
+    });
+
+    it('clears a saved selection that is outside the brand scope', async () => {
+      vi.mocked(prisma.cart.findUnique).mockResolvedValue({
+        ...brandedCart,
+        selectedDispensaryId: 'disp-1',
+        selectionSource: AssignmentSource.SHOPPER_CHANGED,
+      } as any);
+      vi.mocked(prisma.dispensary.findMany).mockResolvedValue(mockDispensaries as any);
+      vi.mocked(prisma.brandDispensary.findMany).mockResolvedValue([
+        { brandId: 'brand-gs', dispensaryId: 'disp-2' },
+      ] as any);
+      vi.mocked(prisma.vendorProductMapping.findMany).mockResolvedValue([]);
+
+      const result = await getCartVendors('sess-token-1');
+      expect(result.selectedDispensaryId).toBeNull();
+      expect(prisma.cart.update).toHaveBeenCalledWith(
+        expect.objectContaining({ data: { selectedDispensaryId: null, selectionSource: null } })
+      );
+    });
+
+    it('rejects selecting a store that is not a partner of a brand in the cart', async () => {
+      vi.mocked(prisma.dispensary.findFirst).mockResolvedValue(mockDispensaries[0] as any);
+      vi.mocked(prisma.cartItem.findMany).mockResolvedValue([
+        { productId: 'prod-1', channelBrandId: 'brand-gs' },
+      ] as any);
+      vi.mocked(prisma.brandDispensary.findMany).mockResolvedValue([
+        { brandId: 'brand-gs', dispensaryId: 'disp-2' },
+      ] as any);
+
+      await expect(setCartVendor('sess-token-1', 'disp-1')).rejects.toMatchObject({
+        code: 'STORE_NOT_ELIGIBLE',
+      });
+      expect(prisma.cart.update).not.toHaveBeenCalled();
+    });
+
+    it('allows selecting a brand partner store', async () => {
+      vi.mocked(prisma.dispensary.findFirst).mockResolvedValue(mockDispensaries[1] as any);
+      vi.mocked(prisma.cartItem.findMany).mockResolvedValue([
+        { productId: 'prod-1', channelBrandId: 'brand-gs' },
+      ] as any);
+      vi.mocked(prisma.brandDispensary.findMany).mockResolvedValue([
+        { brandId: 'brand-gs', dispensaryId: 'disp-2' },
+      ] as any);
+      vi.mocked(prisma.cart.update).mockResolvedValue({
+        ...mockCart,
+        selectedDispensaryId: 'disp-2',
+        selectionSource: AssignmentSource.SHOPPER_CHANGED,
+        items: [],
+        liveShow: null,
+      } as any);
+
+      const res = await setCartVendor('sess-token-1', 'disp-2');
+      expect(res.selectedDispensaryId).toBe('disp-2');
+    });
+  });
+});

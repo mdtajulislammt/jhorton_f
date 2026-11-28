@@ -212,6 +212,14 @@ export class CartController {
         timestamp: new Date().toISOString(),
       });
     } catch (err: any) {
+      if (err?.code === 'STORE_NOT_ELIGIBLE') {
+        return res.status(HttpStatus.UNPROCESSABLE_ENTITY).json({
+          success: false,
+          statusCode: HttpStatus.UNPROCESSABLE_ENTITY,
+          error: { code: 'STORE_NOT_ELIGIBLE', message: err.message },
+          timestamp: new Date().toISOString(),
+        });
+      }
       return res.status(HttpStatus.BAD_REQUEST).json({
         success: false,
         statusCode: HttpStatus.BAD_REQUEST,
