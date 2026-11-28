@@ -65,11 +65,12 @@ async function fetchShopperAddresses(): Promise<ShopperAddressDto[]> {
   return json.data?.items || [];
 }
 
-export function useShopperAddresses() {
+export function useShopperAddresses(options: { enabled?: boolean } = {}) {
   try {
     return useQuery({
       queryKey: ['shopper', 'addresses'],
       queryFn: fetchShopperAddresses,
+      enabled: options.enabled ?? true,
       retry: false,
       staleTime: 60 * 1000,
     });

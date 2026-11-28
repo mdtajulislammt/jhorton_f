@@ -10,6 +10,7 @@ import {
   Res,
   HttpCode,
   HttpStatus,
+  HttpException,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
 import {
@@ -37,6 +38,18 @@ import {
   ShopperAccountError,
 } from '../../server/shopper-account';
 
+/** Map service errors to real HTTP statuses (the global filter renders { success: false, error }). */
+function toHttpError(err: any, fallbackCode: string): HttpException {
+  if (err instanceof HttpException) return err;
+  if (err instanceof ShopperAccountError) {
+    return new HttpException({ code: err.code, message: err.message }, err.status);
+  }
+  return new HttpException(
+    { code: fallbackCode, message: 'Unexpected account error. Please try again.' },
+    HttpStatus.INTERNAL_SERVER_ERROR
+  );
+}
+
 @Controller('account')
 export class AccountController {
   private async getAuthenticatedShopperId(req: Request): Promise<string> {
@@ -56,15 +69,10 @@ export class AccountController {
   ) {
     const parsed = registerShopperSchema.safeParse(body);
     if (!parsed.success) {
-      return {
-        success: false,
-        error: {
-          code: 'VALIDATION_ERROR',
-          message: 'Invalid registration input',
-          details: parsed.error.errors,
-        },
-        timestamp: new Date().toISOString(),
-      };
+      throw new HttpException(
+        { code: 'VALIDATION_ERROR', message: 'Invalid registration input', details: parsed.error.errors },
+        HttpStatus.BAD_REQUEST
+      );
     }
 
     try {
@@ -78,14 +86,7 @@ export class AccountController {
         timestamp: new Date().toISOString(),
       };
     } catch (err: any) {
-      return {
-        success: false,
-        error: {
-          code: err.code || 'REGISTRATION_FAILED',
-          message: err.message,
-        },
-        timestamp: new Date().toISOString(),
-      };
+      throw toHttpError(err, 'REGISTRATION_FAILED');
     }
   }
 
@@ -98,15 +99,10 @@ export class AccountController {
   ) {
     const parsed = loginShopperSchema.safeParse(body);
     if (!parsed.success) {
-      return {
-        success: false,
-        error: {
-          code: 'VALIDATION_ERROR',
-          message: 'Invalid login input',
-          details: parsed.error.errors,
-        },
-        timestamp: new Date().toISOString(),
-      };
+      throw new HttpException(
+        { code: 'VALIDATION_ERROR', message: 'Invalid login input', details: parsed.error.errors },
+        HttpStatus.BAD_REQUEST
+      );
     }
 
     try {
@@ -121,14 +117,7 @@ export class AccountController {
         timestamp: new Date().toISOString(),
       };
     } catch (err: any) {
-      return {
-        success: false,
-        error: {
-          code: err.code || 'LOGIN_FAILED',
-          message: err.message,
-        },
-        timestamp: new Date().toISOString(),
-      };
+      throw toHttpError(err, 'LOGIN_FAILED');
     }
   }
 
@@ -145,6 +134,11 @@ export class AccountController {
 
   @Get('profile')
   async getProfile(@Req() req: Request) {
+    // Anonymous guests are a normal state for this "who am I" check (checkout calls it), not an error.
+    // A cookie that is present but invalid or expired still gets a 401.
+    if (!req.cookies?.[SHOPPER_COOKIE_NAME]) {
+      return { success: true, data: null, timestamp: new Date().toISOString() };
+    }
     try {
       const shopperId = await this.getAuthenticatedShopperId(req);
       const profile = await getShopperProfile(shopperId);
@@ -154,14 +148,7 @@ export class AccountController {
         timestamp: new Date().toISOString(),
       };
     } catch (err: any) {
-      return {
-        success: false,
-        error: {
-          code: err.code || 'UNAUTHORIZED',
-          message: err.message,
-        },
-        timestamp: new Date().toISOString(),
-      };
+      throw toHttpError(err, 'UNAUTHORIZED');
     }
   }
 
@@ -169,15 +156,10 @@ export class AccountController {
   async updateProfile(@Req() req: Request, @Body() body: any) {
     const parsed = updateShopperProfileSchema.safeParse(body);
     if (!parsed.success) {
-      return {
-        success: false,
-        error: {
-          code: 'VALIDATION_ERROR',
-          message: 'Invalid profile update input',
-          details: parsed.error.errors,
-        },
-        timestamp: new Date().toISOString(),
-      };
+      throw new HttpException(
+        { code: 'VALIDATION_ERROR', message: 'Invalid profile update input', details: parsed.error.errors },
+        HttpStatus.BAD_REQUEST
+      );
     }
 
     try {
@@ -190,14 +172,7 @@ export class AccountController {
         timestamp: new Date().toISOString(),
       };
     } catch (err: any) {
-      return {
-        success: false,
-        error: {
-          code: err.code || 'UPDATE_FAILED',
-          message: err.message,
-        },
-        timestamp: new Date().toISOString(),
-      };
+      throw toHttpError(err, 'UPDATE_FAILED');
     }
   }
 
@@ -212,14 +187,7 @@ export class AccountController {
         timestamp: new Date().toISOString(),
       };
     } catch (err: any) {
-      return {
-        success: false,
-        error: {
-          code: err.code || 'UNAUTHORIZED',
-          message: err.message,
-        },
-        timestamp: new Date().toISOString(),
-      };
+      throw toHttpError(err, 'UNAUTHORIZED');
     }
   }
 
@@ -227,15 +195,10 @@ export class AccountController {
   async createAddress(@Req() req: Request, @Body() body: any) {
     const parsed = shopperAddressSchema.safeParse(body);
     if (!parsed.success) {
-      return {
-        success: false,
-        error: {
-          code: 'VALIDATION_ERROR',
-          message: 'Invalid address input',
-          details: parsed.error.errors,
-        },
-        timestamp: new Date().toISOString(),
-      };
+      throw new HttpException(
+        { code: 'VALIDATION_ERROR', message: 'Invalid address input', details: parsed.error.errors },
+        HttpStatus.BAD_REQUEST
+      );
     }
 
     try {
@@ -248,14 +211,7 @@ export class AccountController {
         timestamp: new Date().toISOString(),
       };
     } catch (err: any) {
-      return {
-        success: false,
-        error: {
-          code: err.code || 'CREATE_FAILED',
-          message: err.message,
-        },
-        timestamp: new Date().toISOString(),
-      };
+      throw toHttpError(err, 'CREATE_FAILED');
     }
   }
 
@@ -267,15 +223,10 @@ export class AccountController {
   ) {
     const parsed = updateShopperAddressSchema.safeParse(body);
     if (!parsed.success) {
-      return {
-        success: false,
-        error: {
-          code: 'VALIDATION_ERROR',
-          message: 'Invalid address update input',
-          details: parsed.error.errors,
-        },
-        timestamp: new Date().toISOString(),
-      };
+      throw new HttpException(
+        { code: 'VALIDATION_ERROR', message: 'Invalid address update input', details: parsed.error.errors },
+        HttpStatus.BAD_REQUEST
+      );
     }
 
     try {
@@ -288,14 +239,7 @@ export class AccountController {
         timestamp: new Date().toISOString(),
       };
     } catch (err: any) {
-      return {
-        success: false,
-        error: {
-          code: err.code || 'UPDATE_FAILED',
-          message: err.message,
-        },
-        timestamp: new Date().toISOString(),
-      };
+      throw toHttpError(err, 'UPDATE_FAILED');
     }
   }
 
@@ -310,14 +254,7 @@ export class AccountController {
         timestamp: new Date().toISOString(),
       };
     } catch (err: any) {
-      return {
-        success: false,
-        error: {
-          code: err.code || 'DELETE_FAILED',
-          message: err.message,
-        },
-        timestamp: new Date().toISOString(),
-      };
+      throw toHttpError(err, 'DELETE_FAILED');
     }
   }
 
@@ -326,15 +263,10 @@ export class AccountController {
   async requestPasswordReset(@Req() req: Request, @Body() body: any) {
     const parsed = requestPasswordResetSchema.safeParse(body);
     if (!parsed.success) {
-      return {
-        success: false,
-        error: {
-          code: 'VALIDATION_ERROR',
-          message: 'Invalid email',
-          details: parsed.error.errors,
-        },
-        timestamp: new Date().toISOString(),
-      };
+      throw new HttpException(
+        { code: 'VALIDATION_ERROR', message: 'Invalid email', details: parsed.error.errors },
+        HttpStatus.BAD_REQUEST
+      );
     }
 
     try {
@@ -351,14 +283,7 @@ export class AccountController {
         timestamp: new Date().toISOString(),
       };
     } catch (err: any) {
-      return {
-        success: false,
-        error: {
-          code: err.code || 'REQUEST_FAILED',
-          message: err.message,
-        },
-        timestamp: new Date().toISOString(),
-      };
+      throw toHttpError(err, 'REQUEST_FAILED');
     }
   }
 
@@ -367,15 +292,10 @@ export class AccountController {
   async confirmPasswordReset(@Body() body: any) {
     const parsed = confirmPasswordResetSchema.safeParse(body);
     if (!parsed.success) {
-      return {
-        success: false,
-        error: {
-          code: 'VALIDATION_ERROR',
-          message: 'Invalid reset confirmation input',
-          details: parsed.error.errors,
-        },
-        timestamp: new Date().toISOString(),
-      };
+      throw new HttpException(
+        { code: 'VALIDATION_ERROR', message: 'Invalid reset confirmation input', details: parsed.error.errors },
+        HttpStatus.BAD_REQUEST
+      );
     }
 
     try {
@@ -386,14 +306,7 @@ export class AccountController {
         timestamp: new Date().toISOString(),
       };
     } catch (err: any) {
-      return {
-        success: false,
-        error: {
-          code: err.code || 'RESET_FAILED',
-          message: err.message,
-        },
-        timestamp: new Date().toISOString(),
-      };
+      throw toHttpError(err, 'RESET_FAILED');
     }
   }
 
@@ -408,14 +321,7 @@ export class AccountController {
         timestamp: new Date().toISOString(),
       };
     } catch (err: any) {
-      return {
-        success: false,
-        error: {
-          code: err.code || 'UNAUTHORIZED',
-          message: err.message,
-        },
-        timestamp: new Date().toISOString(),
-      };
+      throw toHttpError(err, 'UNAUTHORIZED');
     }
   }
 }

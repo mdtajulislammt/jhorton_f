@@ -37,7 +37,8 @@ export function CheckoutView() {
   } = useCheckoutStore();
 
   const { data: shopperProfile } = useShopperProfile();
-  const { data: shopperAddresses = [] } = useShopperAddresses();
+  // Guests have no saved addresses; skip the call (it would 401) until a profile is known.
+  const { data: shopperAddresses = [] } = useShopperAddresses({ enabled: !!shopperProfile });
 
   const [coords, setCoords] = React.useState<{ lat: number | null; lng: number | null }>({
     lat: null,
