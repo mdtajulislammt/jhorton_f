@@ -1,4 +1,4 @@
-import { Controller, Get, Param, Query } from '@nestjs/common';
+import { Controller, Get, Param, Query, HttpException, HttpStatus } from '@nestjs/common';
 import { listLiveShows, getLiveShowById } from '../../server/live-shows';
 import { ShowStatus, VideoFormat } from '@prisma/client';
 
@@ -23,14 +23,10 @@ export class LiveShowsController {
   async getLiveShow(@Param('id') id: string) {
     const show = await getLiveShowById(id);
     if (!show) {
-      return {
-        success: false,
-        error: {
-          code: 'NOT_FOUND',
-          message: `Live show not found: ${id}`,
-        },
-        timestamp: new Date().toISOString(),
-      };
+      throw new HttpException(
+        { code: 'NOT_FOUND', message: `Live show not found: ${id}` },
+        HttpStatus.NOT_FOUND
+      );
     }
     return {
       success: true,

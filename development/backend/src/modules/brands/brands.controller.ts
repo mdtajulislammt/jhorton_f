@@ -1,4 +1,4 @@
-import { Controller, Get, Param } from '@nestjs/common';
+import { Controller, Get, Param, HttpException, HttpStatus } from '@nestjs/common';
 import { listActiveBrands, getBrandStorefront, BrandNotFoundError } from '../../server/brands';
 
 @Controller('brands')
@@ -26,14 +26,10 @@ export class BrandsController {
       };
     } catch (error: any) {
       if (error instanceof BrandNotFoundError) {
-        return {
-          success: false,
-          error: {
-            code: 'NOT_FOUND',
-            message: error.message,
-          },
-          timestamp: new Date().toISOString(),
-        };
+        throw new HttpException(
+          { code: 'NOT_FOUND', message: error.message },
+          HttpStatus.NOT_FOUND
+        );
       }
       throw error;
     }
