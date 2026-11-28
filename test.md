@@ -101,3 +101,93 @@ Tajul client ke sudhu frontend pathabe design demo hisebe. Backend deploy nai bo
 2. Real `AGE_COOKIE_SECRET`, `ADMIN_SESSION_SECRET`, `SHOPPER_SESSION_SECRET` set korte hobe (frontend + backend same value).
 3. Chaile `src/app/api/age-verify/route.ts` delete kore dewa jay — tokhon next.config rewrite diye backend ei jabe.
 4. Code e `TODO-DEMO` search dile sob demo jayga pawa jabe.
+
+## 2026-11-28 ~10:05–10:55 Dhaka — Live page-by-page test (real backend, demo mode OFF)
+
+**Env:** backend NestJS on :4000 (`node dist/main.js`, later `npm run start:dev`), frontend `next dev` on :3000, Postgres 16 local. Browser: Chromium (Playwright) at desktop 1366×900 and mobile iPhone 13 (390px). Every page: HTTP status, console errors/page errors/failed requests, horizontal overflow, every internal link requested (4xx/5xx = fail), every visible button checked for a real handler (React props). `NEXT_PUBLIC_DEMO_MODE=false` for the run, restored to `true` afterwards.
+
+### Setup & gate
+
+| # | Step | Result | Evidence / note |
+|---|---|---|---|
+| S1 | `rm -rf node_modules && npm install` (both apps) | PASS after fix | npm 11.19 blocks install scripts by default → Prisma engines, argon2 native build, esbuild binary not installed. Fixed with `npm install-scripts approve` (adds `allowScripts` to both `package.json`; `@nestjs/core` opencollective denied) + `npm rebuild` → argon2 + Prisma load. See F1 |
+| S2 | Frontend `.env.local` demo mode off | DONE | `NEXT_PUBLIC_DEMO_MODE=false` during test → restored to `true` at the end |
+| S3 | Backend `.env` from `.env.example` | DONE | Dev secrets generated locally (not printed). Cookie secrets set **equal to frontend `.env`** — middleware verifies with frontend secrets, so they must match (otherwise age gate loops). See F2 |
+| S4 | DB | DONE | Existing `owtlet` DB had 3 stale dispensaries from the Nov 15 seed (13 total). Used a fresh `owtlet_livetest` DB instead (nothing deleted): `migrate deploy` + `prisma:seed` → 10 dispensaries, 5 products, inventory, live show, demo shopper, admin. **Backend `.env` now points at `owtlet_livetest`** |
+| S5 | Gate (start of run) | PASS | Backend tsc clean, **181 passed + 4 skipped**, build OK. Frontend tsc clean, **87/87**, build OK |
+| S6 | Health | PASS | `GET /api/health` → `ok`, database `healthy` (direct + via :3000 rewrite); `/` without cookie → 307 `/age-gate` |
+| S7 | Gate (end of run, after all fixes) | PASS | Backend tsc clean, **185 passed + 4 skipped** (+4 new brand-scope tests), build OK. Frontend tsc clean, **87/87**, build OK |
+
+### Page results
+
+| Page | Result | Evidence | Fix applied + re-test |
+|---|---|---|---|
+| 1 `/age-gate` | PASS | No cookie `/` → `/age-gate?next=%2F`; "I'm 21 or Older" → backend sets HttpOnly `owt_age` → redirect to `next`; "I'm Under 21" → "21+ Restricted Access" exit screen, no cookie (backend 403 is by design) | — |
+| 2 `/` home | PASS (after fix) | Hero, show lineup, categories, video reel render from API. Was: `GET /api/cart` **500** on every page; seed image paths 404 | F3 (cart 500), F4 (seed images) → re-test 0 console errors |
+| 3 `/shop` | PASS | 6 cards (5 seed + 1 admin-created), prices shown; brand filter → `?brand=gotham-select` 2 cards; remove-chip → back to 6; mobile filter drawer works | — |
+| 4 `/shop/[category]` | PASS | All 5 categories 200; concentrates shows only concentrate products; unknown category → 404 | — |
+| 5 `/product/[slug]` | PASS (after fix) | Price, store list, Select Store, qty stepper, Add to Cart → drawer. Was: selected store not sent to cart → cart repriced per-store items at cheapest store (legacy data: page $60, cart $58) | F5 → cart line keeps chosen store (`preferredDispensaryId` = QUBE verified) |
+| 6 `/cart` | PASS | Items, +/− qty (2→3→2), remove line, subtotal, "Cart held for inactivity 29:58" countdown, "Choose Dispensary & Checkout" → `/checkout` | — |
+| 7 `/checkout` | PASS (after fixes) | Guest checkout (no login), nearest open store preselected (QUBE 0.6 mi), 10 stores in switcher, switched to Nicklz, delivery/pickup toggle shows/hides address form, place order. Was: **"No dispensaries found"** (never-checked stores filtered out); brand restriction missing; handoff errors shown with no message; guest 401 console noise | F6, F11, F10, F13 → re-tested desktop + mobile |
+| 8 `/order/[id]` | PASS (after fix) | Summary, "Copy list" puts manual items on clipboard (`… × 2 (1g) [SKU: HVB-CONC-BAD-1G]`), "Continue to Nicklz" → 302 `https://nicklzny.com/?ref=…&order=OWT-…&utm_source=owtlet&utm_medium=handoff&utm_campaign=<orderId>&utm_content=<orderNumber>`. Was: fake id showed "Order Placed!" | F8 → fake id 404; other-session order shows "We can't show this order here" + Sign In |
+| 9 `/live` | PASS | 3 show links, embed area present, card click opens show | Terrific iframe itself blocked by Terrific's CSP `frame-ancestors` for localhost (external config, out of scope) |
+| 10 `/live/[showId]` | PASS (after fix) | LIVE + SCHEDULED pages render, embed area, "Pinned in this show (3)". Was: pinned add used `source=catalog`, no `liveShowId` → show hold not applied; unknown id rendered the list instead of 404 | F9 (attribution) → cart `src=terrific_live`, hold `LIVE_SHOW` until show end+30; F7 → unknown id 404 |
+| 11 `/videos`, `/videos/[id]` | PASS (after fix) | 2 replays listed, "Tap to Cart · $50.00" → cart `src=terrific_video`. Unknown id → 404 (was 200 empty player) | F7 |
+| 12 `/brands`, `/brands/[slug]` | PASS (after fixes) | 2 brand cards, storefronts with products + 10 partner stores; add → `src=brand_storefront brand=gotham-select`. Was: unknown slug **500**; brand-restricted checkout not enforced | F7 → 404; F11 → with Gotham limited to QUBE+Herbwell, checkout shows only those 2; forcing Nicklz via API → 422 `STORE_NOT_ELIGIBLE`; brand restored to all 10 |
+| 13 `/account/register` | PASS | New account → `/account`, `owt_shopper` set | — |
+| 14 `/account/login` | PASS (after fix) | Correct password → `/account`. Was: **wrong password showed "Welcome back!" toast** (API returned 200 for errors) | F12 → "Invalid email address or password" |
+| 15 `/account` | PASS (after fixes) | Profile save (phone persisted), saved address create, Order History empty state, Log Out. Was: default store picker showed 0 stores and was mouse-only | F14 → 10 stores, keyboard Enter selects, default saved |
+| 16 `/account/reset` | PASS (up to email) | Request → "reset link" message. **SMTP not configured** → link logged to backend console (by design); used it: new password set, login with new password works, reused token → 400 `INVALID_RESET_TOKEN` | Real email delivery needs SMTP credentials |
+| 17 `/admin/login` | PASS | `/admin` without cookie → `/admin/login?redirect=%2Fadmin`; wrong password → "Invalid administrative credentials"; seeded admin → `/admin`, `owt_admin` set | — |
+| 18 `/admin` | PASS | Counts: 5 products, 10 dispensaries, 2 brands, 0→N orders; module cards link correctly | — |
+| 19 `/admin/products` | PASS (after fix) | List, create "Gelato Cake Live Resin 1g" (5→6 rows), edit price 55→52, "Sync from WooCommerce" + dry-run toggle present (not clicked). Was: page called public `/api/products` → **451** → category/strain dropdowns empty | F15 → new `GET /api/admin/taxonomy`; dropdown shows all 5 categories |
+| 20 `/admin/mappings` | PASS | Store tabs, CSV upload: imported 50 rows marked `TEST-…` into the test DB (QUBE shows 5), unmapped SKU warning shows the new product | Test mappings live only in `owtlet_livetest` |
+| 21 `/admin/dispensaries` | PASS | 10 cards; edit shows platform, cartBaseUrl, allowedHosts; saving empty allowedHosts is blocked ("cartBaseUrl host must be listed in allowedHosts"); Run Health Check → 200, all 10 reachable, `MAPPING_GAPS` (new product unmapped), "Last checked" updates | — |
+| 22 `/admin/inventory` | PASS | Stock 35→42, Save Inventory (1), persisted after reload | — |
+| 23 `/admin/orders` | PASS | Order cards, search by `OWT-…` (1 hit), status filter, Details, Confirm override → order + sub-order `CONFIRMED` | — |
+| 24 `/admin/brands` | PASS | Create "Catskill Craft Collective" with 2 stores, edit description, store assignment edit | — |
+| 25 `/admin/live-shows` | PASS | Schedule show → Go Live Now → End Live Stream → status `REPLAY`, `endedAt` set | — |
+
+**Mobile (390px):** every storefront, account, and admin page above re-run on mobile: no horizontal overflow, no broken links, flows identical (mobile filter drawer, admin "Open navigation" menu).
+
+### Full flow & negative checks
+
+| Check | Result | Evidence |
+|---|---|---|
+| Age gate → shop → product → add → cart → checkout (store switched once) → place order → order page → handoff | PASS desktop + mobile | Deep link to the switched store (Nicklz) with all 4 UTM params + `ref` + `order` |
+| Wrong shopper token rejected | PASS | Tampered `owt_shopper` → middleware redirects to login and clears cookie; forged cookie on API → 401 |
+| Empty allowedHosts fails closed | PASS | UI blocks saving it; simulated in test DB → handoff → `/checkout?handoffError=HOST_NOT_ALLOWED`, browser never left Owtlet, banner shown; restored |
+| Second handoff after completed one | PASS (after F10) | Cart cookie rotates by design (`CLEAR_CART_AFTER_HANDOFF`) → `FORBIDDEN` → explanatory banner instead of silent empty checkout |
+| Dead buttons / broken links (all pages) | PASS | 0 broken internal links; flagged "dead" buttons were all `<Button>` inside `<Link>` (navigate) or the Terrific-injected LIVE button |
+
+### Fix log
+
+| # | Page/step | Error | Root cause | File(s) | Re-test |
+|---|---|---|---|---|---|
+| F1 | Setup | Fresh `npm install` leaves Prisma/argon2/esbuild unusable | npm 11 blocks install scripts unless allow-listed | `backend/package.json`, `frontend/package.json` (`allowScripts`) | argon2 + Prisma load, all gates pass |
+| F2 | Setup | Age gate would loop | Backend signs cookies with its `.env`, frontend middleware verifies with frontend `.env` | backend `.env` (local, not committed) | 21+ → cookie accepted |
+| F3 | All pages | `GET /api/cart` 500 "reading 'randomBytes'" (also order numbers, handoff signing, reset tokens, mailer) | `import crypto from 'crypto'` without `esModuleInterop` compiles to `crypto_1.default` = undefined at runtime; vitest hides it | 6 files `import * as crypto`, `mailer.ts` `import * as nodemailer` | Cart 200; `dist` has no `_1.default` reads |
+| F4 | Home/shop/brands | 404 product/show images; `/brands/*.svg` 500 | Seed pointed to files that don't exist | `prisma/seed.ts` → existing `/brand/photos/*` (licensed, CREDITS.md), brand logos `null` (initials fallback) | 0 image errors |
+| F5 | Product | Cart ignored the store picked on the product page | Buy box never sent `preferredDispensaryId` | `product-purchase.tsx`, `useCart.ts` | Cart line stores chosen store |
+| F6 | Checkout | "No dispensaries found" | `healthStatus: { not: 'UNREACHABLE' }` → SQL `<>` drops NULL (never checked) rows | `server/cart/vendors.ts` | 10 stores, nearest preselected |
+| F7 | Brands/live/videos | Unknown slug/id → 500 (brand) or 200 with wrong page | Controllers returned error body with HTTP 200 | `brands.controller.ts`, `live-shows.controller.ts` → `HttpException 404` | 404 |
+| F8 | Order | Fake id showed "Order Placed!" | Page swallowed every fetch error | `app/order/[id]/page.tsx` (404 → notFound, 403 → access-denied state) | 404 / sign-in state |
+| F9 | Live show | Show hold not applied for pinned adds | `ProductCard` hard-coded `source: 'catalog'` | `product-card.tsx` (`source`/`liveShowId` props), `live/[showId]/page.tsx` | `LIVE_SHOW` hold |
+| F10 | Checkout | Failed handoff landed on empty checkout with no message | `handoffError` param never read | `app/checkout/page.tsx` banner (FORBIDDEN / NOT_FOUND / HOST_NOT_ALLOWED / PROVIDER_CONFIGURATION_ERROR / default) | Banners verified |
+| F11 | Brand checkout | Brand-storefront lines could go to any store (AC-BRD-02 regression; allocator removed in refactor) | New single-store flow never checked `BrandDispensary` | New `server/cart/brand-scope.ts`; `vendors.ts` (filter + stale selection reset + 422 on set), `distribution/preview.ts` (order path), `cart.controller.ts` (422); 4 new tests in `cart-vendors.test.ts` | Live: 2 of 10 stores shown, API force → 422 |
+| F12 | Account | Wrong password → "Welcome back!"; all account errors HTTP 200 | Controller returned `{success:false}` bodies (wrapped as 200); frontend checks `res.ok` | `account.controller.ts` (all errors → real status via `ShopperAccountError.status`) | 401/400/409/429 correct; reset reuse 400 |
+| F13 | Checkout (guest) | 401 console errors after F12 | Guest "who am I" check is not an error | `account.controller.ts` (no cookie → `data: null`; invalid cookie still 401), `useShopperAccount.ts` + `CheckoutView.tsx` (addresses only when signed in) | 0 console errors |
+| F14 | Account | Default store picker empty; not keyboard-usable | Read `data.items`, API returns `data.dispensaries`; clickable `<div>` | `DefaultStorePicker.tsx` | 10 stores, Enter selects |
+| F15 | Admin products | Category/strain dropdowns empty (451) | Admin page used age-gated public catalog API | `admin.controller.ts` + `products-service.ts` (`GET /api/admin/taxonomy`), `admin/products/page.tsx` | 5 categories listed |
+
+### Summary
+
+- **Pages tested:** 25/25 (plus full flow and 5 negative checks), desktop + mobile. **25 PASS, 0 FAIL** at the end; 10 pages needed a fix first (2, 5, 7, 8, 10, 11, 12, 14, 15, 19).
+- **Fixes:** 15 (F1–F15) — 3 setup/config, 12 code. Gate after fixes: backend 185 passed + 4 skipped, frontend 87/87, both builds OK.
+- **Not fixed (needs client input or external access):**
+  - Password reset email delivery — no SMTP credentials (flow verified via console-logged link).
+  - Real vendor product IDs — checkout needs mappings; the 50 `TEST-…` mappings exist only in `owtlet_livetest`. Real deep-link cart fill needs per-dispensary IDs from the client.
+  - Terrific video does not play on localhost — Terrific's `frame-ancestors` CSP only allows their listed domains (owtlet.com etc.); needs real account/domain.
+  - WooCommerce sync not run (no API key); WordPress connector out of scope.
+- **Notes for later (not bugs blocking this test):** WooCommerce sync dry-run toggle defaults to OFF (consider defaulting ON); admin form labels are not linked to inputs (`htmlFor`); several `<Link><Button>` nestings (invalid HTML, still work); untracked pnpm files still present in both apps (left untouched).
+- **State left behind:** servers stopped; backend `.env` → `owtlet_livetest`; frontend demo mode back to `true` (see "Demo mode revert" above); no git commits made.
